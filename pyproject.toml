@@ -24,7 +24,10 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/sampler", "src/models", "src/consts", "src/train"]
+packages = [
+    "src/agents", "src/consts", "src/models", "src/sampler",
+    "src/tracing", "src/train", "src/web",
+]
 
 # dds3 is built locally via the Makefile (`make build-dds`) and dropped
 # into vendor/ as a wheel. The Bazel py_wheel rule mislabels it py3-none-any,
