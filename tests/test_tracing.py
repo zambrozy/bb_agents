@@ -31,14 +31,18 @@ from models.bidding import (
     Call,
     PlayerReply,
 )
+from models.cards import Deal
 from models.tracing import BidDecision, BidObservation
+from models.train import RewardConfig
 from sampler import DealSampler
 from tracing import (
+    load_auctions,
     load_decisions,
     setup_tracing,
     trace_filter,
     write_jsonl,
 )
+from train import evaluate_auction
 from web.app import app
 
 DEAL = DealSampler(seed=1).sample_deal()
@@ -219,6 +223,31 @@ def test_export_decisions_to_jsonl(traced):
     assert write_jsonl(records, path) == len(SCRIPT)
     lines = path.read_text().splitlines()
     assert json.loads(lines[2])["observation"]["try_nb"] == 1
+
+
+def test_load_auctions(traced):
+    """One record per auction with its calls, seat models and batch;
+    it scores like the trace's own result."""
+    with patch.object(
+        player_module, "init_chat_model",
+        return_value=_ScriptedModel(SCRIPT),
+    ):
+        run_module.run_bidding(DEAL, _config())
+
+    [record] = load_auctions(EXPERIMENT)
+    assert record.finished
+    assert record.auction == ["1H", "2C", "P", "P", "P"]
+    assert record.dealer == "NORTH"
+    assert record.models == {seat: "p:m" for seat in SEATS}
+    assert record.batch == BATCH
+    assert Deal.from_dict(record.deal).to_pbn() == DEAL.to_pbn()
+
+    evaluation = evaluate_auction(
+        DEAL, Seat.NORTH, Vulnerability.NONE, record.auction,
+        {"imp": RewardConfig(name="imp")},
+    )
+    [decision] = load_decisions(EXPERIMENT)[:1]
+    assert evaluation.vs_par == decision.vs_par
 
 
 def test_trace_filter():
