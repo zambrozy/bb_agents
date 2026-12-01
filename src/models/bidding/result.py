@@ -26,7 +26,8 @@ class ContractResult(BaseModel):
         needed (int | None): Tricks the contract needs.
         result (int | None): dd_tricks - needed; >= 0 makes.
         score_ns (int): Score of the contract; 0 if passed out.
-        par_ns (int): Par score of the deal.
+        par_ns (int): Par score of the deal, the dealer's side
+            starting the bidding.
         vs_par (int): score_ns - par_ns; > 0 means NS beat par.
     """
 
@@ -47,7 +48,7 @@ class ContractResult(BaseModel):
         """Result of a finished auction (BiddingHistory,
         DealAnalysis of its deal and vulnerability)
         -> ContractResult."""
-        par_ns = analysis.par_ns
+        par_ns = analysis.par_for(history.dealer)
         contract = history.contract
         if contract is None:
             return cls(par_ns=par_ns, vs_par=-par_ns)
