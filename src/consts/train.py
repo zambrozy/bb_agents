@@ -32,6 +32,10 @@ POWER_EXPONENT = 3.0
 # Default bound of the power reward: clipped to [-clip, clip].
 POWER_CLIP = 1.0
 
+# Bootstrap of a mean: resamples and confidence level.
+BOOTSTRAP_RESAMPLES = 1000
+BOOTSTRAP_LEVEL = 0.95
+
 # Reward shape -> parameters its function accepts besides vs_par.
 REWARD_PARAMS = {
     RewardName.IMP: frozenset(),
