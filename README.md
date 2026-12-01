@@ -16,6 +16,7 @@ make serve     # web UI on http://127.0.0.1:8000
 make mlflow-ui # browse auction traces on http://127.0.0.1:5000
 make export    # traced decisions -> data/decisions.jsonl
 make collect ARGS="--count 50"  # many traced auctions (eval samples)
+make eval      # traced auctions: distance from par per model
 ```
 
 ## Using the sampler
@@ -182,6 +183,73 @@ decorated from `src/tracing/` (`@trace_decision` on `player_bid`,
 points and sets the `source` / `batch` tags of every trace of the
 process; tests run with tracing off (`tests/conftest.py`).
 
+## Evaluation
+
+`make eval` scores the finished auctions stored in MLflow; it makes
+no model calls. Each final contract is played double dummy and
+compared to par (par is taken for the side of the dealer, which bids
+first). The result, `vs_par = score_ns - par_ns`, goes through a
+reward shape g from `src/train/rewards.py`:
+
+| Shape         | g(x)                              | Range              |
+|---------------|-----------------------------------|--------------------|
+| `imp`         | IMPs(x) / 24                      | [-1, 1]            |
+| `linear`      | x / 1000                          | unbounded          |
+| `tanh`        | tanh(x / 1000)                    | (-1, 1)            |
+| `power p=3`   | sign(x) \|x / 1000\|^3, clipped   | [-1, 1]            |
+| `power p=1/3` | sign(x) \|x / 1000\|^(1/3)        | unbounded          |
+
+Every g is odd, so the reward is zero-sum: East-West get minus the
+North-South reward. When one model plays all four seats, its average
+reward is therefore always 0. The script reports instead the
+**distance from par**, `-|g(vs_par)|` (0 is perfect), which scores
+the whole table. That makes it the baseline for agents trained in
+self-play.
+
+```bash
+make eval ARGS="--tag source=collect --bootstrap"
+```
+
+Per group (the four seat models, or the batch with
+`--group-by batch`) it prints:
+
+- the number of auctions and distinct deals; a deal bid more than
+  once in a group counts once (its results are averaged);
+- for each shape, the mean distance ± standard error (s / √n over
+  deals) and, with `--bootstrap`, a 95% interval from resampling
+  the deals (`--seed` makes it reproducible);
+- the mean |score - par| in points and the share of auctions
+  ending exactly at par;
+- slams: deals where some seat takes 12+ tricks, how often a made
+  slam was reached, slams bid and how many fail.
+
+Options: the trace filters of `make export` (`--experiment`,
+`--max-traces`, `--tag KEY=VALUE`, `--filter`), `--out PATH` (one
+scored auction per JSON line) and `--save-deals PATH` (the distinct
+deals with dealer and vulnerability; the eval set on which trained
+agents can bid the same deals). Unfinished auctions are skipped and
+counted.
+
+Compare agents on the same deals: `train.paired_difference` gives
+the mean per-deal difference ± its standard error, which removes how
+hard each deal is. A difference larger than about 2 standard errors
+is unlikely to be noise.
+
+In code:
+
+```python
+from consts.cards import Seat, Vulnerability
+from models.train import RewardConfig
+from train import evaluate_auction
+
+evaluation = evaluate_auction(
+    deal, Seat.NORTH, Vulnerability.NONE,
+    ["1H", "P", "4H", "P", "P", "P"],
+    {"imp": RewardConfig(name="imp")},
+)
+evaluation.vs_par, evaluation.rewards, evaluation.distances
+```
+
 ## Project layout
 
 ```text
@@ -191,7 +259,8 @@ bb_agents/
 ├── scripts/
 │   ├── play_bidding.py       # command behind `make bid`
 │   ├── collect_samples.py    # many traced auctions (eval samples)
-│   └── export_decisions.py   # command behind `make export`
+│   ├── export_decisions.py   # command behind `make export`
+│   └── eval_agents.py        # command behind `make eval`
 ├── src/
 │   ├── agents/
 │   │   ├── player.py         # prompts, create_player
@@ -205,6 +274,7 @@ bb_agents/
 │   │   │                     # duplicate scoring tables
 │   │   ├── agents.py         # model request limits, config path
 │   │   ├── tracing.py        # MLflow store, span names, tags
+│   │   ├── train.py          # reward shapes, IMP table, defaults
 │   │   └── web.py            # paths, deal store limits
 │   ├── models/
 │   │   ├── bidding/          # auction rules (Call, BiddingHistory,
@@ -214,10 +284,13 @@ bb_agents/
 │   │   │                     # the sampler and the bidding)
 │   │   ├── sampler/          # DealAnalysis
 │   │   ├── tracing/          # BidObservation, BidDecision,
-│   │   │                     # AuctionSummary, DecisionRecord
+│   │   │                     # AuctionSummary, DecisionRecord,
+│   │   │                     # AuctionRecord
+│   │   ├── train/            # RewardConfig, AuctionEvaluation
 │   │   └── web/              # API schemas and bidding stream events
 │   ├── sampler/              # DealSampler: dealing, DDS analysis, reports
 │   ├── tracing/              # MLflow setup, span decorators, export
+│   ├── train/                # rewards, evaluate_auction, stats
 │   └── web/                  # FastAPI app, deal store, SSE events
 │       └── static/           # frontend: index.html, app.js, style.css
 ├── tests/
@@ -228,6 +301,8 @@ bb_agents/
 │   ├── test_sampler.py       # sampling, DDS analysis, reports
 │   ├── test_web.py           # API and bidding stream; players scripted
 │   ├── test_tracing.py       # traces, tags, export; temp SQLite store
+│   ├── test_rewards.py       # reward shapes: zero-sum, bounds, IMPs
+│   ├── test_evaluation.py    # scoring vs par, slams, stats
 │   ├── conftest.py           # tracing off for all tests
 │   └── test_smoke.py         # checks the DDS wheel
 ├── Makefile                  # `make help` lists targets
