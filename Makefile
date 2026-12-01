@@ -1,5 +1,5 @@
 .PHONY: help install sync test sample bid collect serve mlflow-ui export \
-	build-dds verify-dds clean-dds clean
+	eval build-dds verify-dds clean-dds clean
 
 # DDS source configuration — override on the command line if needed, e.g.
 #   make build-dds DDS_REF=main
@@ -28,6 +28,7 @@ help:
 	@echo "  serve      - start the web UI on http://127.0.0.1:8000"
 	@echo "  mlflow-ui  - browse traces in data/mlflow.db on http://127.0.0.1:5000"
 	@echo "  export     - write traced decisions to data/decisions.jsonl"
+	@echo "  eval       - distance from par of traced auctions (ARGS)"
 	@echo "  verify-dds - run DDS's upstream tests against the installed wheel"
 	@echo "  clean-dds  - remove $(DDS_DIR) and $(VENDOR_DIR)"
 	@echo "  clean      - clean-dds plus .venv and uv.lock"
@@ -81,6 +82,10 @@ mlflow-ui:
 # Export traced decisions as JSONL. ARGS e.g. "--max-traces 100".
 export:
 	uv run python scripts/export_decisions.py $(ARGS)
+
+# Score traced auctions against par. ARGS e.g. "--bootstrap".
+eval:
+	uv run python scripts/eval_agents.py $(ARGS)
 
 # Run DDS's own upstream test suite (in $(DDS_DIR), gitignored & regenerated)
 # as a build-acceptance gate. PYTHONPATH follows DDS's docs/python_interface.md:
