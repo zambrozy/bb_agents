@@ -1,6 +1,7 @@
 """Pydantic models of the auction traces and their export."""
 
 from models.tracing.records import (
+    AuctionRecord,
     AuctionSummary,
     BidDecision,
     BidObservation,
@@ -8,6 +9,7 @@ from models.tracing.records import (
 )
 
 __all__ = [
+    "AuctionRecord",
     "AuctionSummary",
     "BidDecision",
     "BidObservation",

@@ -114,6 +114,33 @@ class AuctionSummary(ContractResult):
         )
 
 
+class AuctionRecord(BaseModel):
+    """One traced auction, for evaluation.
+
+    Attributes:
+        trace_id (str): Trace of the auction.
+        deal (dict[str, str]): All hands, seat letter -> readable
+            hand (Deal.to_dict form).
+        dealer (SEAT_NAMES): Dealer.
+        vulnerability (VULNERABILITY_NAMES): Vulnerability.
+        finished (bool): Whether the auction reached its end.
+        auction (list[str]): All calls in order; [] if not finished.
+        models (dict[str, str]): Seat name -> model of that seat.
+        source (str | None): Where the auction was played.
+        batch (str | None): Id of the batch run, if any.
+    """
+
+    trace_id: str
+    deal: dict[str, str]
+    dealer: SEAT_NAMES
+    vulnerability: VULNERABILITY_NAMES
+    finished: bool
+    auction: list[str]
+    models: dict[str, str]
+    source: str | None = None
+    batch: str | None = None
+
+
 class DecisionRecord(BaseModel):
     """One player decision, exported from a trace.
 
