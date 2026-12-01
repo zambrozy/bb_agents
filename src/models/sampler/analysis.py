@@ -47,6 +47,18 @@ class DealAnalysis(BaseModel):
         'NS 1510' (int)."""
         return int(self.par_score[0].split()[-1])
 
+    def par_for(self, dealer: Seat) -> int:
+        """Par score from North-South's view when `dealer`'s side
+        starts the bidding (Seat) -> int.
+
+        DDS gives par once per side starting the bidding, each from
+        that side's view ('NS 120', 'EW 120'); they differ only in
+        rare deals, e.g. when both sides can make 1NT.
+        """
+        if dealer.is_same_side(Seat.NORTH):
+            return self.par_ns
+        return -int(self.par_score[1].split()[-1])
+
     def tricks_for(self, strain: Strain, declarer: Seat) -> int:
         """Tricks available for `declarer` in `strain` (int)."""
         return self.tricks[strain][declarer]
