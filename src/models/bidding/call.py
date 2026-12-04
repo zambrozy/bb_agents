@@ -86,6 +86,17 @@ class Call(BaseModel):
     def is_bid(self) -> bool:
         """Whether this call is a bid (bool)."""
         return self.kind == CallType.BID
+    
+    @property
+    def is_double(self) -> bool:
+        """Whether this call is a double (bool)"""
+        return self.kind == CallType.DOUBLE
+    
+    @property
+    def is_redouble(self) -> bool:
+        """Whether this call is a redouble (bool)"""
+        return self.kind == CallType.REDOUBLE
+
 
     @property
     def rank(self) -> int:
