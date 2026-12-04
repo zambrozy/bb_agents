@@ -1,0 +1,146 @@
+from typing import List, Union
+
+import torch
+import torch.nn as nn
+
+from consts.tokens import (
+    PAD,
+    STRING, 
+    CALL,
+    BidStrain,
+    BidNoStrain
+)
+
+from consts.bidding import Strain
+
+from models.bidding.call import Call
+
+NO_STRAIN_BIDS_LEN = len(BidNoStrain)
+STRAIN_BIDS_LEN =  len(BidStrain)
+
+class AuctionTokenizer:
+
+    def encode_bid_seqs_ls(
+            self,
+            bid_seq_ls: List[Union[List[str], List[Call]]]
+    ) -> torch.tensor:
+        """Returns padded list of bid_sequences"""
+        bid_seq_ls_tokens = []
+        for bid_seq in bid_seq_ls:
+            bid_seq_ls_tokens.append(
+                self.encode_bid_seq(bid_seq)
+            )
+
+        torch_bid_seq = nn.utils.rnn.pad_sequence(
+            bid_seq_ls_tokens,
+            batch_first=True,
+            padding_value=PAD,
+        )
+
+        return torch_bid_seq
+
+    def encode_bid_seq(
+        self,
+        bid_seq: Union[List[str], List[Call]]
+    ) -> torch.tensor:
+        """Bidding sequence calls encoding"""
+        token_ls = []
+        for call in bid_seq:
+            token_ls.append(self.encode_call(call))
+
+        return torch.tensor(token_ls)
+
+    def encode_call(self, call: Union[str, Call]) -> int:
+        """Call encoding - it can be Call or string as well"""
+        if isinstance(call, str):
+            call = Call.from_str(call)
+        
+        if call.is_double:
+            return BidNoStrain.DOUBLE.value
+        elif call.is_redouble:
+            return BidNoStrain.REDOUBLE.value
+        elif call.is_bid:
+            return self._encode_bid_call(call)
+        else:
+            return BidNoStrain.PASS.value
+
+    def _encode_bid_call(self, call: Call) -> int:
+        """Encodes bid call"""
+        strain_int = BidStrain[call.strain.name].value
+        call_token = NO_STRAIN_BIDS_LEN + STRAIN_BIDS_LEN * (call.level - 1) + strain_int
+
+        return call_token
+
+    def decode_bid_seqs_batch(
+        self,
+        bid_seqs_batch: torch.tensor,
+        call_output: str = STRING
+    ):
+        decoded_batch = []
+        bid_seqs_ls = bid_seqs_batch.tolist()
+
+        for bid_seq in bid_seqs_ls:
+            decoded_batch.append(
+                self.decode_bid_seq(
+                    bid_seq,
+                    call_output=call_output
+                )
+            )
+
+        return decoded_batch
+
+    def decode_bid_seq(
+        self,
+        bid_seq: List[int],
+        call_output: str = STRING
+    ) -> Union[List[str], List[Call]]:
+        """Decodes single bidding to str or Call list"""
+        
+        decoded_bid_seq = []
+        for bid in bid_seq:
+            if bid == PAD:
+                break
+            decoded_bid = self.decode_call(
+                bid,
+                call_output=call_output
+            )
+            decoded_bid_seq.append(decoded_bid)
+
+        return decoded_bid_seq
+
+    def decode_call(
+            self,
+            call_token: int,
+            call_output: str = STRING
+        ) -> Union[str, Call]:
+        """Decodes single call to str or Call"""
+        if call_token == BidNoStrain.PASS.value:
+            call = Call.make_pass()
+        elif call_token == BidNoStrain.DOUBLE.value:
+            call = Call.double()
+        elif call_token == BidNoStrain.REDOUBLE.value:
+            call = Call.redouble()
+        else:
+            level = ((call_token - NO_STRAIN_BIDS_LEN) // STRAIN_BIDS_LEN) + 1
+            bid_strain_int = (call_token - NO_STRAIN_BIDS_LEN) % STRAIN_BIDS_LEN
+            strain = Strain[BidStrain(bid_strain_int).name]
+            call = Call.bid(level=level, strain=strain)
+        if call_output == STRING:
+            return str(call)
+        elif call_output == CALL:
+            return call
+        else:
+            raise ValueError(f"Inproper decoding type: should be one of {STRING} or {CALL}")
+
+
+
+
+
+
+
+    
+
+
+        
+
+
