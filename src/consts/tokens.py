@@ -24,3 +24,11 @@ BOS = 40
 #admissible call detokenizer type
 STRING = 'string'
 CALL = 'call'
+
+class PlayerLabels(IntEnum):
+    """Labels for a seat relative players"""
+
+    ME = 0
+    LHO = 1
+    PARTNER = 2
+    RHO = 3 

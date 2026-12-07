@@ -132,6 +132,26 @@ class AuctionTokenizer:
         else:
             raise ValueError(f"Inproper decoding type: should be one of {STRING} or {CALL}")
 
+    def label_players_calls(
+            self,
+            encoded_bid_seq: torch.tensor,
+            players_nb: int = 4
+    ) -> torch.tensor:
+        bid_seq_len = encoded_bid_seq.shape[-1]
+        bid_seq_players = torch.remainder(
+            players_nb - 1 - torch.arange(bid_seq_len),
+            players_nb
+        )
+        bid_seq_players = torch.flip(
+            bid_seq_players,
+            dims=[0]
+        )
+        if len(encoded_bid_seq.shape) > 1:
+            bid_seq_players = bid_seq_players.repeat(
+                encoded_bid_seq.shape[0], 1)
+
+        return bid_seq_players
+    
 
 
 
