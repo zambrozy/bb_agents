@@ -4,6 +4,7 @@ from enum import IntEnum
 from typing import Literal
 
 
+
 class Suit(IntEnum):
     """Card suit, ordered as DDS expects (0=spades .. 3=clubs)."""
 
@@ -69,6 +70,9 @@ VULNERABILITY_NAMES = Literal["NONE", "BOTH", "NS", "EW"]
 MIN_RANK = 2
 MAX_RANK = 14
 CARDS_PER_HAND = 13
+CARDS_PER_SUIT = 13
+CARDS_PER_DEAL = CARDS_PER_SUIT * len(Seat)
+
 
 # High card points per rank: ace 4, king 3, queen 2, jack 1.
 HCP_BY_RANK = {14: 4, 13: 3, 12: 2, 11: 1}

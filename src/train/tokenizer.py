@@ -1,7 +1,14 @@
-from typing import List, Union
+from typing import List, Tuple, Union
 
 import torch
 import torch.nn as nn
+
+from consts.cards import (
+    MIN_RANK,
+    CARDS_PER_SUIT,
+    CARDS_PER_DEAL,
+    Seat
+)
 
 from consts.tokens import (
     PAD,
@@ -14,6 +21,7 @@ from consts.tokens import (
 from consts.bidding import Strain
 
 from models.bidding.call import Call
+from models.cards import Deal, Hand
 
 NO_STRAIN_BIDS_LEN = len(BidNoStrain)
 STRAIN_BIDS_LEN =  len(BidStrain)
@@ -135,7 +143,7 @@ class AuctionTokenizer:
     def label_players_calls(
             self,
             encoded_bid_seq: torch.tensor,
-            players_nb: int = 4
+            players_nb: int = len(Seat)
     ) -> torch.tensor:
         bid_seq_len = encoded_bid_seq.shape[-1]
         bid_seq_players = torch.remainder(
@@ -151,6 +159,75 @@ class AuctionTokenizer:
                 encoded_bid_seq.shape[0], 1)
 
         return bid_seq_players
+
+    def deals_multi_hot_encoding(
+            self,
+            deals: Union[List[dict[str, str]], List[Deal], dict[str, str], Deal]
+    ) -> torch.tensor:
+        if isinstance(deals, list):
+            encoding = torch.zeros(
+                len(deals), 
+                len(Seat), 
+                CARDS_PER_DEAL
+            )
+            deals_ids = [i for i in range(len(deals)) 
+                         for j in range(CARDS_PER_DEAL)]
+            seats_ids = []
+            seats_cards_ids = []
+            for deal in deals:
+                seats_row, seats_cards = self.deal_multi_hot_encoding(
+                    deal
+                )
+                seats_ids.extend(seats_row)
+                seats_cards_ids.extend(seats_cards)
+            encoding[deals_ids, seats_ids, seats_cards_ids] = 1
+        else:
+            encoding = torch.zeros(
+                len(Seat),
+                CARDS_PER_DEAL
+            )
+            seats_row, seats_cards = self.deal_multi_hot_encoding(
+                    deals
+                )
+            encoding[seats_row, seats_cards] = 1
+
+        return encoding
+
+    def deal_multi_hot_encoding(
+            self,
+            deal: Union[dict[str, str], Deal]
+    ) -> Tuple[List[int], List[int]]:
+        
+        seats_row = []
+        seats_cards = []
+
+        if isinstance(deal, dict):
+            deal = Deal.from_dict(deal)
+
+        for seat in Seat:
+            seat_cards = self.hand_multi_hot_encoding(
+                deal.hands[seat]
+            )
+            seats_row.extend([seat.value] * CARDS_PER_SUIT)
+            seats_cards.extend(seat_cards)
+
+        return seats_row, seats_cards
+
+    def hand_multi_hot_encoding(
+            self,
+            hand: Hand            
+    ) -> List[int]:
+        cards_list = []
+
+        for card in hand.cards:
+            card_code = \
+                CARDS_PER_SUIT * card.suit.value + card.rank - MIN_RANK
+            cards_list.append(card_code)
+
+        return cards_list
+                
+
+            
     
 
 
