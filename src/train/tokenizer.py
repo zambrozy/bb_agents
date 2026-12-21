@@ -7,7 +7,8 @@ from consts.cards import (
     MIN_RANK,
     CARDS_PER_SUIT,
     CARDS_PER_DEAL,
-    Seat
+    Seat,
+    Vulnerability
 )
 
 from consts.tokens import (
@@ -145,6 +146,9 @@ class AuctionTokenizer:
             encoded_bid_seq: torch.tensor,
             players_nb: int = len(Seat)
     ) -> torch.tensor:
+        """encodes who bidded:
+        0 - me, 1 - left hand opponent,
+        2 - partner, 3 - right hand opponent"""
         bid_seq_len = encoded_bid_seq.shape[-1]
         bid_seq_players = torch.remainder(
             players_nb - 1 - torch.arange(bid_seq_len),
@@ -225,6 +229,56 @@ class AuctionTokenizer:
             cards_list.append(card_code)
 
         return cards_list
+
+    def batch_vuln_encoding(
+            self,
+            vuln: Union[int, list[int],
+                        str, list[str],
+                        Vulnerability, list[Vulnerability]]
+    ) -> torch.tensor:
+        """ 0 for None, 1 for both,
+            2 for us and 3 for opponents 
+        """
+        if isinstance(vuln, list):
+            vuln = [self.vuln_to_int(v) for v in vuln]
+            vuln = [self.int_vuln_to_encoding(v) for v in vuln]
+        else:
+            vuln = self.int_vuln_to_encoding(
+                self.vuln_to_int(vuln)
+            )
+
+        return torch.tensor(vuln)
+
+    def vuln_to_int(
+            self,
+            vuln: Union[int, str, Vulnerability]
+    ) -> int:
+        if isinstance(vuln, str):
+            return Vulnerability[vuln].value
+        
+        elif isinstance(vuln, Vulnerability):
+            return vuln.value
+
+        else:
+            return vuln
+
+    def int_vuln_to_encoding(
+            self,
+            int_vuln: int
+    ) -> List[int]:
+        if int_vuln == Vulnerability.NONE.value:
+            return [0] * len(Seat)
+        elif int_vuln == Vulnerability.BOTH.value:
+            return [1] * len(Seat)
+        elif int_vuln == Vulnerability.NS.value:
+            return [2,3] * (len(Seat) // 2)
+        else:
+            return [3, 2] * (len(Seat) // 2)
+
+
+        
+        
+
                 
 
             
