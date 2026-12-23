@@ -1,4 +1,4 @@
-from typing import List, Tuple, Union
+from typing import Dict, List, Tuple, Union
 
 import torch
 import torch.nn as nn
@@ -29,6 +29,42 @@ STRAIN_BIDS_LEN =  len(BidStrain)
 
 class AuctionTokenizer:
 
+    def encode_auction_ls(
+            self,
+            auction_ls: List[Dict[str, str]]
+    ) -> torch.tensor:
+        """
+        takes dicts with deal, dealer, vuln, auction
+        and returns encoded deal, vuln, dealer, auction
+        """
+        encoded_deals = []
+        encoded_dealers = []
+        encoded_vulns = []
+        encoded_auctions = []
+
+        for auction in auction_ls:
+            encoded_deals.append(auction["deal"])
+            encoded_dealers.append(auction["dealer"])
+            encoded_vulns.append(auction["vulnerability"])
+            encoded_auctions.append(auction["auction"])
+
+        encoded_deals = self.deals_multi_hot_encoding(
+           encoded_deals, 
+        )
+        encoded_dealers = torch.tensor(
+            [Seat[dealer].value for dealer in encoded_dealers]
+        )
+        encoded_vulns = self.batch_vuln_encoding(
+            encoded_vulns
+        )
+        encoded_auctions = self.encode_bid_seqs_ls(
+            encoded_auctions
+        )
+
+        return encoded_deals, encoded_dealers, \
+            encoded_vulns, encoded_auctions
+
+    
     def encode_bid_seqs_ls(
             self,
             bid_seq_ls: List[Union[List[str], List[Call]]]
