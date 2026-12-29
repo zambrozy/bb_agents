@@ -28,14 +28,21 @@ NO_STRAIN_BIDS_LEN = len(BidNoStrain)
 STRAIN_BIDS_LEN =  len(BidStrain)
 
 class AuctionTokenizer:
+    """Stateless mapping between bridge objects (deals, vulnerability,
+    calls) and tensors fed to the bidding model. Only calls are ever
+    decoded back: the model outputs calls, the rest stays in the env."""
 
     def encode_auction_ls(
             self,
             auction_ls: List[Dict[str, str]]
-    ) -> torch.tensor:
-        """
-        takes dicts with deal, dealer, vuln, auction
-        and returns encoded deal, vuln, dealer, auction
+    ) -> Tuple[torch.tensor]:
+        """Encode a batch of recorded auctions.
+
+        Input: list of dicts with keys 'deal', 'dealer',
+        'vulnerability', 'auction' (list of call strings).
+        Output: (deals (B, 4, 52) float multi-hot per seat,
+        dealers (B,) seat ids, vulns (B, 4) relative vulnerability
+        per seat, auctions (B, L) call tokens padded with PAD).
         """
         encoded_deals = []
         encoded_dealers = []
@@ -64,12 +71,33 @@ class AuctionTokenizer:
         return encoded_deals, encoded_dealers, \
             encoded_vulns, encoded_auctions
 
+    #move to buffer
+    def encode_batch_bid_turn(
+            encoded_deals: torch.tensor,
+            encoded_dealers: torch.tensor,
+            encoded_vulns: torch.tensor,
+            encoded_auctions: torch.tensors,
+            sample_bid_cut: bool
+    ) -> Tuple[torch.tensor]:
+        """Build per-player turn views from encoded batch tensors
+        (not implemented yet).
+
+        Input: outputs of `encode_auction_ls`; `sample_bid_cut` cuts
+        each auction at a sampled call.
+        Output: tuple of tensors of the player-to-act view.
+        """
+        pass
+
     
     def encode_bid_seqs_ls(
             self,
             bid_seq_ls: List[Union[List[str], List[Call]]]
     ) -> torch.tensor:
-        """Returns padded list of bid_sequences"""
+        """Encode and right-pad many auctions.
+
+        Input: list of auctions, each a list of call strings or Calls.
+        Output: (B, L) tensor of call tokens, padded with PAD.
+        """
         bid_seq_ls_tokens = []
         for bid_seq in bid_seq_ls:
             bid_seq_ls_tokens.append(
@@ -88,7 +116,11 @@ class AuctionTokenizer:
         self,
         bid_seq: Union[List[str], List[Call]]
     ) -> torch.tensor:
-        """Bidding sequence calls encoding"""
+        """Encode one auction.
+
+        Input: list of call strings or Calls.
+        Output: (L,) tensor of call tokens.
+        """
         token_ls = []
         for call in bid_seq:
             token_ls.append(self.encode_call(call))
@@ -96,7 +128,8 @@ class AuctionTokenizer:
         return torch.tensor(token_ls)
 
     def encode_call(self, call: Union[str, Call]) -> int:
-        """Call encoding - it can be Call or string as well"""
+        """Encode one call (str like '1NT' or Call) -> int token:
+        P=0, X=1, XX=2, bids 3..37 ordered by rank."""
         if isinstance(call, str):
             call = Call.from_str(call)
         
@@ -110,7 +143,8 @@ class AuctionTokenizer:
             return BidNoStrain.PASS.value
 
     def _encode_bid_call(self, call: Call) -> int:
-        """Encodes bid call"""
+        """Encode a level-strain bid (Call) -> int token
+        3 + 5 * (level - 1) + BidStrain."""
         strain_int = BidStrain[call.strain.name].value
         call_token = NO_STRAIN_BIDS_LEN + STRAIN_BIDS_LEN * (call.level - 1) + strain_int
 
@@ -120,7 +154,13 @@ class AuctionTokenizer:
         self,
         bid_seqs_batch: torch.tensor,
         call_output: str = STRING
-    ):
+    ) -> Union[List[List[str]], List[List[Call]]]:
+        """Decode a batch of padded auctions.
+
+        Input: (B, L) tensor of call tokens; `call_output` is STRING
+        or CALL.
+        Output: list of B auctions (str or Call lists), PAD dropped.
+        """
         decoded_batch = []
         bid_seqs_ls = bid_seqs_batch.tolist()
 
@@ -139,7 +179,8 @@ class AuctionTokenizer:
         bid_seq: List[int],
         call_output: str = STRING
     ) -> Union[List[str], List[Call]]:
-        """Decodes single bidding to str or Call list"""
+        """Decode one auction (list[int] tokens), stopping at PAD
+        -> list of call strings or Calls (per `call_output`)."""
         
         decoded_bid_seq = []
         for bid in bid_seq:
@@ -158,7 +199,8 @@ class AuctionTokenizer:
             call_token: int,
             call_output: str = STRING
         ) -> Union[str, Call]:
-        """Decodes single call to str or Call"""
+        """Decode one call token (int) -> str (STRING) or Call (CALL).
+        Raises ValueError for an unknown `call_output`."""
         if call_token == BidNoStrain.PASS.value:
             call = Call.make_pass()
         elif call_token == BidNoStrain.DOUBLE.value:
@@ -182,9 +224,13 @@ class AuctionTokenizer:
             encoded_bid_seq: torch.tensor,
             players_nb: int = len(Seat)
     ) -> torch.tensor:
-        """encodes who bidded:
-        0 - me, 1 - left hand opponent,
-        2 - partner, 3 - right hand opponent"""
+        """Label who made each call, relative to the player to act
+        after the last position (PlayerLabels: 0 me, 1 LHO,
+        2 partner, 3 RHO).
+
+        Input: (L,) or (B, L) tensor of call tokens.
+        Output: tensor of the same shape with player labels.
+        """
         bid_seq_len = encoded_bid_seq.shape[-1]
         bid_seq_players = torch.remainder(
             players_nb - 1 - torch.arange(bid_seq_len),
@@ -204,6 +250,12 @@ class AuctionTokenizer:
             self,
             deals: Union[List[dict[str, str]], List[Deal], dict[str, str], Deal]
     ) -> torch.tensor:
+        """Multi-hot encode the four hands of one deal or of a list.
+
+        Input: Deal / deal dict, or a list of them.
+        Output: (4, 52) float tensor for one deal, (B, 4, 52) for a
+        list; row = Seat, column = 13 * suit + rank - 2.
+        """
         if isinstance(deals, list):
             encoding = torch.zeros(
                 len(deals), 
@@ -237,7 +289,11 @@ class AuctionTokenizer:
             self,
             deal: Union[dict[str, str], Deal]
     ) -> Tuple[List[int], List[int]]:
-        
+        """Indices of the ones of a deal's multi-hot encoding.
+
+        Input: Deal or deal dict.
+        Output: (seat ids, card ids), 52 entries each.
+        """
         seats_row = []
         seats_cards = []
 
@@ -257,6 +313,8 @@ class AuctionTokenizer:
             self,
             hand: Hand            
     ) -> List[int]:
+        """Card ids of a hand (Hand) -> list[int] of 13 ids in
+        0..51, id = 13 * suit + rank - 2."""
         cards_list = []
 
         for card in hand.cards:
@@ -272,8 +330,12 @@ class AuctionTokenizer:
                         str, list[str],
                         Vulnerability, list[Vulnerability]]
     ) -> torch.tensor:
-        """ 0 for None, 1 for both,
-            2 for us and 3 for opponents 
+        """Relative vulnerability of every seat.
+
+        Input: one vulnerability (int, name or Vulnerability) or a
+        list of them.
+        Output: (4,) or (B, 4) tensor indexed by Seat: 0 none,
+        1 both, 2 only we vulnerable, 3 only they vulnerable.
         """
         if isinstance(vuln, list):
             vuln = [self.vuln_to_int(v) for v in vuln]
@@ -289,6 +351,7 @@ class AuctionTokenizer:
             self,
             vuln: Union[int, str, Vulnerability]
     ) -> int:
+        """Vulnerability as int, name or enum -> its int code."""
         if isinstance(vuln, str):
             return Vulnerability[vuln].value
         
@@ -302,6 +365,8 @@ class AuctionTokenizer:
             self,
             int_vuln: int
     ) -> List[int]:
+        """Vulnerability int code -> list of 4 relative vulnerability
+        labels indexed by Seat (see `batch_vuln_encoding`)."""
         if int_vuln == Vulnerability.NONE.value:
             return [0] * len(Seat)
         elif int_vuln == Vulnerability.BOTH.value:
