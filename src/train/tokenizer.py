@@ -125,7 +125,7 @@ class AuctionTokenizer:
         for call in bid_seq:
             token_ls.append(self.encode_call(call))
 
-        return torch.tensor(token_ls)
+        return torch.tensor(token_ls, dtype=torch.long)
 
     def encode_call(self, call: Union[str, Call]) -> int:
         """Encode one call (str like '1NT' or Call) -> int token:
@@ -208,6 +208,8 @@ class AuctionTokenizer:
         elif call_token == BidNoStrain.REDOUBLE.value:
             call = Call.redouble()
         else:
+            if not 0 <= call_token < PAD:
+                raise ValueError("Call out of level 7")
             level = ((call_token - NO_STRAIN_BIDS_LEN) // STRAIN_BIDS_LEN) + 1
             bid_strain_int = (call_token - NO_STRAIN_BIDS_LEN) % STRAIN_BIDS_LEN
             strain = Strain[BidStrain(bid_strain_int).name]
@@ -225,26 +227,19 @@ class AuctionTokenizer:
             players_nb: int = len(Seat)
     ) -> torch.tensor:
         """Label who made each call, relative to the player to act
-        after the last position (PlayerLabels: 0 me, 1 LHO,
-        2 partner, 3 RHO).
+        after the last real call of each row (PlayerLabels: 0 me,
+        1 LHO, 2 partner, 3 RHO): label(i) = (i - len) % players_nb.
 
-        Input: (L,) or (B, L) tensor of call tokens.
-        Output: tensor of the same shape with player labels.
+        Input: (L,) or (B, L) tensor of call tokens, right-padded
+        with PAD.
+        Output: long tensor of the same shape with player labels;
+        PAD positions hold PAD.
         """
-        bid_seq_len = encoded_bid_seq.shape[-1]
-        bid_seq_players = torch.remainder(
-            players_nb - 1 - torch.arange(bid_seq_len),
-            players_nb
-        )
-        bid_seq_players = torch.flip(
-            bid_seq_players,
-            dims=[0]
-        )
-        if len(encoded_bid_seq.shape) > 1:
-            bid_seq_players = bid_seq_players.repeat(
-                encoded_bid_seq.shape[0], 1)
+        lengths = (encoded_bid_seq != PAD).sum(dim=-1, keepdim=True)
+        positions = torch.arange(encoded_bid_seq.shape[-1])
+        labels = torch.remainder(positions - lengths, players_nb)
 
-        return bid_seq_players
+        return labels.masked_fill(encoded_bid_seq == PAD, PAD)
 
     def deals_multi_hot_encoding(
             self,

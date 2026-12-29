@@ -18,8 +18,8 @@ class BidNoStrain(IntEnum):
     REDOUBLE = 2
 
 #PAD and BOS tokens
-PAD = 39
-BOS = 40
+PAD = 38
+BOS = 39
 
 #admissible call detokenizer type
 STRING = 'string'
