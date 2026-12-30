@@ -12,14 +12,20 @@ from consts.cards import (
 )
 
 from consts.tokens import (
+    N_CALLS,
     PAD,
     STRING, 
     CALL,
     BidStrain,
-    BidNoStrain
+    BidNoStrain,
+    PlayerLabels
 )
 
-from consts.bidding import Strain
+from consts.bidding import (
+    PASSES_TO_END_AFTER_BID,
+    PASSES_TO_END_PASSED_OUT,
+    Strain
+)
 
 from models.bidding.call import Call
 from models.cards import Deal, Hand
@@ -253,6 +259,106 @@ class AuctionTokenizer:
         players_calls = labels.masked_fill(encoded_bid_seq == PAD, PAD)
         
         return players_calls, lengths.squeeze(-1)
+
+    def auction_over(self, encoded_bid_seq: torch.Tensor) -> torch.Tensor:
+        """Whether each auction has ended: four passes, or three
+        passes after a bid.
+
+        Input: (L,) or (B, L) call tokens, right-padded with PAD.
+        Output: () or (B,) bool tensor.
+        """
+        calls, single = self._as_batch(encoded_bid_seq)
+        is_call = calls != PAD
+        lengths = is_call.sum(dim=-1)
+        has_bid = (is_call & (calls >= NO_STRAIN_BIDS_LEN)).any(dim=-1)
+
+        back = torch.arange(1, PASSES_TO_END_AFTER_BID + 1)
+        tail_idx = lengths.unsqueeze(-1) - back
+        tail = torch.gather(calls, -1, tail_idx.clamp(min=0))
+        tail_passes = (
+            (tail_idx >= 0) & (tail == BidNoStrain.PASS)
+        ).all(dim=-1)
+
+        passed_out = ~has_bid & (lengths >= PASSES_TO_END_PASSED_OUT)
+        over = passed_out | (has_bid & tail_passes)
+
+        return over.squeeze(0) if single else over
+
+    def legal_mask(self, encoded_bid_seq: torch.Tensor) -> torch.Tensor:
+        """Legal calls of the seat to act after each auction.
+
+        Pass while the auction runs; a bid above the last bid; X of
+        an opponent's undoubled bid; XX of an opponent's double.
+
+        Input: (L,) or (B, L) call tokens, right-padded with PAD.
+        Output: (N_CALLS,) or (B, N_CALLS) bool tensor indexed by call
+        token; all False once the auction is over.
+        """
+        calls, single = self._as_batch(encoded_bid_seq)
+        is_call = calls != PAD
+        tokens = torch.arange(N_CALLS)
+
+        last_bid_pos, last_bid = self._last_matching(
+            calls, is_call & (calls >= NO_STRAIN_BIDS_LEN)
+        )
+        bids = (tokens >= NO_STRAIN_BIDS_LEN) & (
+            tokens > last_bid.unsqueeze(-1)
+        )
+
+        last_pos, last = self._last_matching(
+            calls, is_call & (calls != BidNoStrain.PASS)
+        )
+        labels, _ = self.label_players_calls(calls)
+        last_label = torch.gather(
+            labels, -1, last_pos.clamp(min=0).unsqueeze(-1)
+        ).squeeze(-1)
+        by_opponent = (last_pos >= 0) & (
+            (last_label == PlayerLabels.LHO)
+            | (last_label == PlayerLabels.RHO)
+        )
+
+        mask = bids.clone()
+        mask[:, BidNoStrain.PASS] = True
+        mask[:, BidNoStrain.DOUBLE] = by_opponent & (
+            last >= NO_STRAIN_BIDS_LEN
+        )
+        mask[:, BidNoStrain.REDOUBLE] = by_opponent & (
+            last == BidNoStrain.DOUBLE
+        )
+        mask &= ~self.auction_over(calls).unsqueeze(-1)
+
+        return mask.squeeze(0) if single else mask
+
+    def _as_batch(
+            self,
+            encoded_bid_seq: torch.Tensor
+    ) -> Tuple[torch.Tensor, bool]:
+        """(L,) or (B, L) call tokens -> ((B, L') tokens right-padded
+        with PAD to at least PASSES_TO_END_AFTER_BID columns, whether
+        the input was a single auction)."""
+        single = encoded_bid_seq.dim() == 1
+        calls = encoded_bid_seq.unsqueeze(0) if single else encoded_bid_seq
+        missing = max(0, PASSES_TO_END_AFTER_BID - calls.shape[-1])
+        calls = nn.functional.pad(calls, (0, missing), value=PAD)
+
+        return calls, single
+
+    def _last_matching(
+            self,
+            calls: torch.Tensor,
+            matches: torch.Tensor
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Last call of each row where `matches` holds ((B, L) tokens,
+        (B, L) bool) -> ((B,) position, (B,) token), both -1 if no
+        call matches."""
+        positions = torch.arange(calls.shape[-1])
+        last_pos = torch.where(matches, positions, -1).max(dim=-1).values
+        last = torch.gather(
+            calls, -1, last_pos.clamp(min=0).unsqueeze(-1)
+        ).squeeze(-1)
+        last = torch.where(last_pos >= 0, last, -1)
+
+        return last_pos, last
 
     def deals_multi_hot_encoding(
             self,

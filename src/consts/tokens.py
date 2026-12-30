@@ -17,6 +17,9 @@ class BidNoStrain(IntEnum):
     DOUBLE = 1
     REDOUBLE = 2
 
+# Number of calls = size of the policy output (P, X, XX + 35 bids).
+N_CALLS = 38
+
 #PAD and BOS tokens
 PAD = 38
 BOS = 39
