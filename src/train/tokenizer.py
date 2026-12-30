@@ -71,24 +71,35 @@ class AuctionTokenizer:
         return encoded_deals, encoded_dealers, \
             encoded_vulns, encoded_auctions
 
-    #move to buffer
     def encode_batch_bid_turn(
+            self,
             encoded_deals: torch.tensor,
             encoded_dealers: torch.tensor,
             encoded_vulns: torch.tensor,
-            encoded_auctions: torch.tensors,
-            sample_bid_cut: bool
+            encoded_auctions: torch.tensor,
+            players_nb: int = len(Seat)
     ) -> Tuple[torch.tensor]:
-        """Build per-player turn views from encoded batch tensors
-        (not implemented yet).
+        """Build per-player turn views from encoded batch tensors.
 
-        Input: outputs of `encode_auction_ls`; `sample_bid_cut` cuts
-        each auction at a sampled call.
-        Output: tuple of tensors of the player-to-act view.
+        Input: outputs of `encode_auction_ls`.
+        Output: tuple of tensors of the player-to-act view:
+        deals (B, 52), vulns (B,), auctions (B, L), labels (B, L).
         """
-        pass
+        players_calls, calls_length = self.label_players_calls(
+            encoded_auctions
+        )
 
-    
+        player_idx = torch.arange(len(encoded_dealers))
+        player_turn = torch.remainder(
+            encoded_dealers + calls_length,
+            players_nb)
+        
+        players_deals = encoded_deals[player_idx, player_turn,:]
+        players_vuln = encoded_vulns[player_idx, player_turn]
+
+        return players_deals, players_vuln, \
+            encoded_auctions, players_calls
+        
     def encode_bid_seqs_ls(
             self,
             bid_seq_ls: List[Union[List[str], List[Call]]]
@@ -225,21 +236,23 @@ class AuctionTokenizer:
             self,
             encoded_bid_seq: torch.tensor,
             players_nb: int = len(Seat)
-    ) -> torch.tensor:
+    ) -> Tuple[torch.tensor, torch.tensor]:
         """Label who made each call, relative to the player to act
         after the last real call of each row (PlayerLabels: 0 me,
         1 LHO, 2 partner, 3 RHO): label(i) = (i - len) % players_nb.
 
         Input: (L,) or (B, L) tensor of call tokens, right-padded
         with PAD.
-        Output: long tensor of the same shape with player labels;
+        Output: - long tensor of the same shape with player labels;
         PAD positions hold PAD.
+        - lengths of auction without padding
         """
         lengths = (encoded_bid_seq != PAD).sum(dim=-1, keepdim=True)
         positions = torch.arange(encoded_bid_seq.shape[-1])
         labels = torch.remainder(positions - lengths, players_nb)
-
-        return labels.masked_fill(encoded_bid_seq == PAD, PAD)
+        players_calls = labels.masked_fill(encoded_bid_seq == PAD, PAD)
+        
+        return players_calls, lengths.squeeze(-1)
 
     def deals_multi_hot_encoding(
             self,
@@ -370,24 +383,4 @@ class AuctionTokenizer:
             return [2,3] * (len(Seat) // 2)
         else:
             return [3, 2] * (len(Seat) // 2)
-
-
         
-        
-
-                
-
-            
-    
-
-
-
-
-
-
-    
-
-
-        
-
-
